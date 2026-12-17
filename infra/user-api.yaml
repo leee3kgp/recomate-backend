@@ -413,6 +413,46 @@ Resources:
         IntegrationHttpMethod: POST
         Uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations'
         TimeoutInMillis: 29000
+  ContentSearchResource:
+    Type: AWS::ApiGateway::Resource
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Title search sits beside content detail; the static path takes precedence over the {mediaType} variable.
+        must: [Keep this route under /api/contents.]
+    Properties: {RestApiId: !Ref RestApiId, ParentId: !Ref ContentsResource, PathPart: search}
+  ContentSearchGet:
+    Type: AWS::ApiGateway::Method
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Title search requires login like content detail; each call can reach TMDB.
+        must: [Keep authentication enabled., Preserve query parameters in the proxy request.]
+    Properties:
+      RestApiId: !Ref RestApiId
+      ResourceId: !Ref ContentSearchResource
+      HttpMethod: GET
+      AuthorizationType: COGNITO_USER_POOLS
+      AuthorizerId: !Ref CognitoAuthorizerId
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations'
+        TimeoutInMillis: 29000
+  ContentSearchOptions:
+    Type: AWS::ApiGateway::Method
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Allow browser preflight while Spring validates the configured origin.
+        must: [Do not authenticate preflight.]
+    Properties:
+      RestApiId: !Ref RestApiId
+      ResourceId: !Ref ContentSearchResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ApiFunction.Arn}/invocations'
+        TimeoutInMillis: 29000
   SessionsResource:
     Type: AWS::ApiGateway::Resource
     Properties: {RestApiId: !Ref RestApiId, ParentId: !Ref ApiPrefix, PathPart: sessions}
@@ -967,21 +1007,21 @@ Resources:
         gatewayresponse.header.Content-Type: "'application/json'"
       ResponseTemplates:
         application/json: '{"error":{"code":"$context.error.responseType","message":"요청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요."}}'
-  ApiDeploymentContentDetailV1:
+  ApiDeploymentContentSearchV1:
     Type: AWS::ApiGateway::Deployment
     Metadata:
       com.aws.cloudformation.Context:
-        why: Publish the content detail route alongside watched titles and settings, the popular list, public guest recommendation route, public genre catalog, all existing methods and gateway responses.
+        why: Publish the title search route alongside content detail, watched titles and settings, the popular list, public guest recommendation route, public genre catalog, all existing methods and gateway responses.
         must: [Wait for all methods and gateway responses., Change the logical ID for future route or response changes.]
-    DependsOn: [ProfileGet, ProfilePatch, ProfileDelete, GenresGet, GenresPut, ProfileOptions, GenresOptions, SessionPost, SessionOptions, GenreCatalogGet, GenreCatalogOptions, GuestRecommendationsPost, GuestRecommendationsOptions, PopularGet, PopularOptions, SessionListGet, SessionDetailGet, SessionDetailOptions, SessionDetailDelete, SessionRecommendationsPost, SessionRecommendationsOptions, SessionExclusionsPost, SessionExclusionsOptions, WatchedGet, WatchedPost, WatchedOptions, WatchedItemDelete, WatchedItemOptions, SettingsGet, SettingsPatch, SettingsOptions, ContentDetailGet, ContentDetailOptions, UnauthorizedResponse, AccessDeniedResponse, Default4xxResponse, Default5xxResponse]
+    DependsOn: [ProfileGet, ProfilePatch, ProfileDelete, GenresGet, GenresPut, ProfileOptions, GenresOptions, SessionPost, SessionOptions, GenreCatalogGet, GenreCatalogOptions, GuestRecommendationsPost, GuestRecommendationsOptions, PopularGet, PopularOptions, SessionListGet, SessionDetailGet, SessionDetailOptions, SessionDetailDelete, SessionRecommendationsPost, SessionRecommendationsOptions, SessionExclusionsPost, SessionExclusionsOptions, WatchedGet, WatchedPost, WatchedOptions, WatchedItemDelete, WatchedItemOptions, SettingsGet, SettingsPatch, SettingsOptions, ContentDetailGet, ContentDetailOptions, ContentSearchGet, ContentSearchOptions, UnauthorizedResponse, AccessDeniedResponse, Default4xxResponse, Default5xxResponse]
     Properties:
       RestApiId: !Ref RestApiId
-      Description: RecoMate APIs with content detail, watched titles and settings, the popular list, public guest recommendations and genre catalog
+      Description: RecoMate APIs with title search, content detail, watched titles and settings, the popular list, public guest recommendations and genre catalog
   ApiStage:
     Type: AWS::ApiGateway::Stage
     Properties:
       RestApiId: !Ref RestApiId
-      DeploymentId: !Ref ApiDeploymentContentDetailV1
+      DeploymentId: !Ref ApiDeploymentContentSearchV1
       StageName: !Ref StageName
       MethodSettings:
         - ResourcePath: '/*'

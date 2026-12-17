@@ -127,4 +127,34 @@ class RecommendationScorerTest {
 
         assertEquals(100.0, s.score());
     }
+
+    @Test
+    void mediaPreferenceMovesScoreByAtMostFivePointsAndIsNeutralWhenUnset() {
+        TmdbContent movie = content(1, 8.0, 50, Genre.ACTION, Genre.DRAMA);
+        double neutral = scorer.top(GROUP, List.of(movie), 1).get(0).score();
+        var like = new RecommendationScorer.MediaPreference(Set.of(ContentType.MOVIE), Set.of());
+        var dislike = new RecommendationScorer.MediaPreference(Set.of(), Set.of(ContentType.MOVIE));
+
+        double unset = scorer.top(GROUP, Map.of(), List.of(movie), 1).get(0).score();
+        double everyoneLikes = scorer.top(GROUP, Map.of(1, like, 2, like), List.of(movie), 1).get(0).score();
+        double everyoneDislikes = scorer.top(GROUP, Map.of(1, dislike, 2, dislike), List.of(movie), 1).get(0).score();
+        double split = scorer.top(GROUP, Map.of(1, like, 2, dislike), List.of(movie), 1).get(0).score();
+
+        assertEquals(neutral, unset);
+        assertEquals(neutral + 5, everyoneLikes, 0.11);
+        assertEquals(neutral - 5, everyoneDislikes, 0.11);
+        assertEquals(neutral, split, 0.11);
+    }
+
+    @Test
+    void preferredMediaTypeBreaksCloseScores() {
+        TmdbContent movie = content(1, 8.0, 50, Genre.ACTION, Genre.DRAMA);
+        TmdbContent tv = new TmdbContent(2, ContentType.TV, "title2", null, 2024, 8.2, 1000, 50,
+                Set.of(Genre.ACTION, Genre.DRAMA));
+        var likesMovies = new RecommendationScorer.MediaPreference(Set.of(ContentType.MOVIE), Set.of());
+
+        assertEquals(2L, scorer.top(GROUP, List.of(movie, tv), 2).get(0).content().id());
+        assertEquals(1L, scorer.top(GROUP, Map.of(1, likesMovies, 2, likesMovies), List.of(movie, tv), 2)
+                .get(0).content().id());
+    }
 }

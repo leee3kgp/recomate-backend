@@ -80,4 +80,37 @@ class SessionServiceTest {
         var req = new CreateSessionRequest(2, List.of(p(1, "SF"), p(2, "WESTERN")));
         assertThrows(InvalidRequestException.class, () -> service.createSession("u", req));
     }
+
+    @Test
+    void storesOttsInFixedOrderAndMediaPreferencesWithoutDuplicates() {
+        var req = new CreateSessionRequest(2, List.of(
+                new ParticipantRequest(1, null, List.of("SF"), List.of("tv", "tv"), List.of("movie")),
+                p(2, "DRAMA")), List.of("WATCHA", "NETFLIX", "NETFLIX"));
+
+        RecommendationSession s = service.createSession("u", req);
+
+        assertEquals(List.of("NETFLIX", "WATCHA"), s.getOtts());
+        assertEquals(List.of("tv"), s.getParticipants().get(0).getLikeMediaTypes());
+        assertEquals(List.of("movie"), s.getParticipants().get(0).getDislikeMediaTypes());
+        assertNull(s.getParticipants().get(1).getLikeMediaTypes());
+        assertNull(s.getParticipants().get(1).getDislikeMediaTypes());
+    }
+
+    @Test
+    void sessionWithoutOptionsKeepsOptionalFieldsNull() {
+        RecommendationSession s = service.createSession("u", new CreateSessionRequest(2, List.of(p(1, "SF"), p(2, "DRAMA"))));
+
+        assertNull(s.getOtts());
+        assertNull(s.getParticipants().get(0).getLikeMediaTypes());
+    }
+
+    @Test
+    void rejectsUnknownOttAndInvalidOrConflictingMediaTypes() {
+        assertThrows(InvalidRequestException.class, () -> service.createSession("u",
+                new CreateSessionRequest(2, List.of(p(1, "SF"), p(2, "DRAMA")), List.of("HULU"))));
+        assertThrows(InvalidRequestException.class, () -> service.createSession("u", new CreateSessionRequest(2,
+                List.of(new ParticipantRequest(1, null, List.of("SF"), List.of("anime"), null), p(2, "DRAMA")))));
+        assertThrows(InvalidRequestException.class, () -> service.createSession("u", new CreateSessionRequest(2,
+                List.of(new ParticipantRequest(1, null, List.of("SF"), List.of("movie"), List.of("movie")), p(2, "DRAMA")))));
+    }
 }

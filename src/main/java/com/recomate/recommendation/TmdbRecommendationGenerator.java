@@ -1,6 +1,7 @@
 package com.recomate.recommendation;
 
 import com.recomate.genre.Genre;
+import com.recomate.recommendation.RecommendationScorer.MediaPreference;
 import com.recomate.recommendation.RecommendationScorer.Scored;
 import com.recomate.recommendation.tmdb.TmdbClient;
 import com.recomate.recommendation.tmdb.TmdbContent;
@@ -16,6 +17,7 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -40,12 +42,14 @@ public class TmdbRecommendationGenerator implements RecommendationGenerator {
         Map<Integer, Set<Genre>> participants = participants(session);
         Set<Genre> genres = EnumSet.noneOf(Genre.class);
         participants.values().forEach(genres::addAll);
+        Map<Integer, MediaPreference> preferences = preferences(session);
+        Set<Ott> otts = otts(session);
         // Filter before scoring so balanced picking (#35) only ever sees allowed titles.
-        List<TmdbContent> candidates = Stream.of(ContentType.values())
-                .flatMap(type -> tmdb.discover(type, genres).stream())
+        List<TmdbContent> candidates = contentTypes(preferences).stream()
+                .flatMap(type -> discover(type, genres, otts).stream())
                 .filter(content -> !excluded.contains(RecommendationSession.contentKey(content.type().value(), content.id())))
                 .toList();
-        List<Scored> ranked = scorer.top(participants, candidates, Integer.MAX_VALUE);
+        List<Scored> ranked = scorer.top(participants, preferences, candidates, Integer.MAX_VALUE);
         List<Scored> top = scorer.pickBalanced(ranked, participants.keySet(), LIMIT);
         List<Recommendation> recommendations = IntStream.range(0, top.size())
                 .mapToObj(index -> recommendation(index + 1, top.get(index))).toList();
@@ -64,6 +68,46 @@ public class TmdbRecommendationGenerator implements RecommendationGenerator {
             return genres;
         }).toList();
         return analysis(participants(session), titles);
+    }
+
+    /** OTT를 고르지 않았으면 기존 조회를 그대로 쓴다. */
+    private List<TmdbContent> discover(ContentType type, Set<Genre> genres, Set<Ott> otts) {
+        return otts.isEmpty() ? tmdb.discover(type, genres) : tmdb.discover(type, genres, otts);
+    }
+
+    /** 모든 참여자가 안 끌린다고 고른 종류는 조회하지 않는다. 둘 다 빠지면 둘 다 조회한다. */
+    private static List<ContentType> contentTypes(Map<Integer, MediaPreference> preferences) {
+        List<ContentType> types = Stream.of(ContentType.values())
+                .filter(type -> preferences.isEmpty()
+                        || !preferences.values().stream().allMatch(preference -> preference.dislike().contains(type)))
+                .toList();
+        return types.isEmpty() ? List.of(ContentType.values()) : types;
+    }
+
+    private static Set<Ott> otts(RecommendationSession session) {
+        Set<Ott> result = EnumSet.noneOf(Ott.class);
+        if (session.getOtts() != null) {
+            session.getOtts().stream().filter(Ott::isValidCode).map(Ott::valueOf).forEach(result::add);
+        }
+        return result;
+    }
+
+    private static Map<Integer, MediaPreference> preferences(RecommendationSession session) {
+        Map<Integer, MediaPreference> result = new LinkedHashMap<>();
+        if (session.getParticipants() == null) return result;
+        for (Participant participant : session.getParticipants()) {
+            result.put(participant.getIndex(), new MediaPreference(
+                    mediaTypes(participant.getLikeMediaTypes()), mediaTypes(participant.getDislikeMediaTypes())));
+        }
+        return result;
+    }
+
+    private static Set<ContentType> mediaTypes(List<String> values) {
+        Set<ContentType> result = EnumSet.noneOf(ContentType.class);
+        if (values != null) {
+            values.stream().map(ContentType::fromValue).filter(Objects::nonNull).forEach(result::add);
+        }
+        return result;
     }
 
     private static List<Set<Genre>> genresOf(List<Scored> top) {

@@ -14,9 +14,14 @@ import java.util.List;
 public record GuestRecommendationRequest(
         @NotNull @Min(2) @Max(6) Integer participantCount,
         @NotNull @Size(min = 2, max = 6) @Valid List<@NotNull ParticipantRequest> participants,
-        @Size(max = 20) @Valid List<@NotNull ExclusionRequest> excluded) {
+        @Size(max = 20) @Valid List<@NotNull ExclusionRequest> excluded,
+        @Size(max = 7) List<String> otts) {
 
-    public CreateSessionRequest session() { return new CreateSessionRequest(participantCount, participants); }
+    public GuestRecommendationRequest(Integer participantCount, List<ParticipantRequest> participants,
+                                      List<ExclusionRequest> excluded) {
+        this(participantCount, participants, excluded, null);
+    }
 
+    public CreateSessionRequest session() { return new CreateSessionRequest(participantCount, participants, otts); }
     public List<ExclusionRequest> excludedOrEmpty() { return excluded == null ? List.of() : excluded; }
 }

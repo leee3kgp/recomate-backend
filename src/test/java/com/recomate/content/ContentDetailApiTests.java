@@ -1,8 +1,10 @@
 package com.recomate.content;
 
 import com.recomate.common.ApiException;
+import com.recomate.genre.Genre;
 import com.recomate.recommendation.ContentType;
 import com.recomate.recommendation.tmdb.TmdbClient;
+import com.recomate.recommendation.tmdb.TmdbContent;
 import com.recomate.recommendation.tmdb.TmdbContentDetail;
 import com.recomate.user.IdentityDirectory;
 import com.recomate.user.SessionDataEraser;
@@ -11,6 +13,7 @@ import com.recomate.user.UserRepository;
 import com.recomate.watched.WatchedRepository;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,6 +39,7 @@ class ContentDetailApiTests {
             new UserRecord(OWNER, "test@example.test", "정우", List.of(), UserRecord.Status.ACTIVE, null);
     @Autowired MockMvc mvc;
     @Autowired ContentDetailService service;
+    @Autowired ContentSearchService searchService;
     @MockitoBean UserRepository users;
     @MockitoBean IdentityDirectory identities;
     @MockitoBean SessionDataEraser sessions;
@@ -46,6 +50,7 @@ class ContentDetailApiTests {
     void defaults() {
         // Title data stays in memory between requests, so every test starts with an empty cache.
         service.clearCache();
+        searchService.clearCache();
         when(users.find(anyString())).thenReturn(Optional.empty());
         when(users.find(OWNER)).thenReturn(Optional.of(ACTIVE));
     }
@@ -154,5 +159,38 @@ class ContentDetailApiTests {
                 new UserRecord(OWNER, "test@example.test", "정우", List.of(), UserRecord.Status.DELETING, null)));
         mvc.perform(get(PATH).with(jwt().jwt(t -> t.subject(OWNER)))).andExpect(status().isUnauthorized());
         verifyNoInteractions(tmdb, watched);
+    }
+
+    @Test
+    void searchRequiresLogin() throws Exception {
+        mvc.perform(get("/api/contents/search").param("query", "매트릭스")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(tmdb);
+    }
+
+    @Test
+    void searchReturnsPopularItemShapeWithNormalizedQuery() throws Exception {
+        when(tmdb.search("매트릭스 리로디드")).thenReturn(List.of(new TmdbContent(604, ContentType.MOVIE, "매트릭스 2: 리로디드",
+                "/p.jpg", 2003, 7.1, 10000, 40, Set.of(Genre.ACTION, Genre.SF))));
+
+        mvc.perform(get("/api/contents/search").param("query", "  매트릭스   리로디드 ").with(jwt().jwt(t -> t.subject(OWNER))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.query").value("매트릭스 리로디드"))
+                .andExpect(jsonPath("$.items[0].id").value(604))
+                .andExpect(jsonPath("$.items[0].type").value("movie"))
+                .andExpect(jsonPath("$.items[0].title").value("매트릭스 2: 리로디드"))
+                .andExpect(jsonPath("$.items[0].releaseYear").value(2003));
+        mvc.perform(get("/api/contents/search").param("query", "매트릭스 리로디드").with(jwt().jwt(t -> t.subject(OWNER))))
+                .andExpect(status().isOk());
+
+        verify(tmdb, times(1)).search("매트릭스 리로디드");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "123456789012345678901234567890123456789012345678901"})
+    void searchRejectsBlankOrLongQueryWithoutCallingTmdb(String query) throws Exception {
+        mvc.perform(get("/api/contents/search").param("query", query).with(jwt().jwt(t -> t.subject(OWNER))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+        verify(tmdb, never()).search(any());
     }
 }

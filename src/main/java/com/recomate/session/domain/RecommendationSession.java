@@ -22,6 +22,7 @@ public class RecommendationSession {
     private List<Recommendation> recommendations = new ArrayList<>();
     private String createdAt; // ISO-8601 (UTC)
     private SessionAnalysis analysis;
+    private List<String> otts; // 고른 구독 OTT 코드(Ott). 고르지 않았으면 null
     // #18 exclusions: internal state, never returned by the API. Null until written so new items keep their shape.
     private List<Recommendation> candidates; // unranked next-best titles in score order
     private List<String> excluded; // "mediaType:tmdbId"
@@ -49,6 +50,8 @@ public class RecommendationSession {
     public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
     public SessionAnalysis getAnalysis() { return analysis; }
     public void setAnalysis(SessionAnalysis analysis) { this.analysis = analysis; }
+    public List<String> getOtts() { return otts; }
+    public void setOtts(List<String> otts) { this.otts = otts; }
 
     public List<Recommendation> getCandidates() { return candidates; }
     public void setCandidates(List<Recommendation> candidates) { this.candidates = candidates; }

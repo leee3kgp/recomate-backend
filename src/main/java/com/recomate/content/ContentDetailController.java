@@ -7,6 +7,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -17,9 +18,18 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/contents")
 public class ContentDetailController {
     private final ContentDetailService service;
+    private final ContentSearchService searchService;
 
-    public ContentDetailController(ContentDetailService service) {
+    public ContentDetailController(ContentDetailService service, ContentSearchService search) {
         this.service = service;
+        this.searchService = search;
+    }
+
+    /** 제목 검색. 상세와 같이 로그인이 필요하다. 사용자마다 다른 값이 없어 브라우저에만 잠시 캐시한다. */
+    @GetMapping("/search")
+    ResponseEntity<ContentSearchResponse> search(@RequestParam(required = false) String query) {
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(java.time.Duration.ofMinutes(5)).cachePrivate())
+                .body(searchService.search(query));
     }
 
     @GetMapping("/{mediaType}/{tmdbId}")
