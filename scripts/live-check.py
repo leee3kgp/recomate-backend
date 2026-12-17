@@ -5,6 +5,7 @@ and always removes what it created. Prints check names and results only: never p
 Usage and prerequisites: docs/live-check.md. Exit code 0 only when every check passes.
 """
 import argparse
+import re
 import secrets
 import sys
 import uuid
@@ -15,7 +16,8 @@ from pycognito.aws_srp import AWSSRP
 
 PAGES = ["/", "/pages/index.html", "/pages/login.html", "/pages/signup.html", "/pages/verify-email.html",
          "/pages/forgot-password.html", "/pages/reset-password.html", "/pages/profile.html", "/pages/start.html",
-         "/pages/select.html", "/pages/result.html", "/pages/terms.html", "/pages/privacy.html", "/pages/404.html"]
+         "/pages/select.html", "/pages/result.html", "/pages/history.html", "/pages/trending.html",
+         "/pages/detail.html", "/pages/terms.html", "/pages/privacy.html", "/pages/404.html"]
 GENRES = ["ACTION", "COMEDY", "ROMANCE", "DRAMA", "SF", "FANTASY", "HORROR", "CRIME", "MYSTERY", "ANIMATION"]
 SAMPLE_SESSION = "01234567-89ab-4cde-8fab-0123456789ab"
 
@@ -112,6 +114,12 @@ def check_site(c, args, http):
     c.check("version.json names the deployed commit", len(version.get("commit", "")) == 40,
             version.get("commit", r.status_code)[:12] if version else r.status_code)
     c.check("frontend build targets this API", version.get("apiBaseUrl") == args.api_base, version.get("apiBaseUrl"))
+    # TMDB terms require the attribution notice; the footer script renders it on every page
+    home = http.get(args.site_url + "/pages/index.html", timeout=30).text
+    scripts = set(re.findall(r'(?:src|href)="(/assets/[^"]+\.js)"', home))  # entry script and modulepreload links
+    notice = any(re.search(r"uses the TMDB API but is not\s+endorsed or certified by TMDB",
+                           http.get(args.site_url + src, timeout=30).text) for src in scripts)
+    c.check("footer shows the TMDB attribution notice", notice, f"{len(scripts)} scripts")
     # CloudFront answers missing paths with the frontend's not-found page; compare bodies so wording changes don't matter
     not_found_page = http.get(args.site_url + "/pages/404.html", timeout=30).text
     for path in ("/no-such-page-", "/no-such-dir/a/b-"):

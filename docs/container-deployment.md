@@ -4,7 +4,15 @@
 
 로컬 준비와 실행 명령은 [개발 환경](development.md)을 참고합니다.
 
+## 인기 목록 종류·정렬 필터 배포 (2026-11-23)
+
+[#43](https://github.com/leee3kgp/recomate-backend/pull/43)의 인기 목록 `type`·`sort` 필터를 반영한 이미지로 Lambda가 업데이트되었습니다. 이 절은 2026-12-17에 AWS에서 조회한 사실로 보충한 기록입니다.
+
+현재 이미지는 `src-7b8dcfd4f928907d`, digest `sha256:c1e0939d6138c16fa8eca34f7dde8f9afd56804eb2980062386eedd331064bf0`(ECR 게시 2026-11-23 02:23 KST)이며, Lambda는 2026-11-23 02:25 KST에 갱신되어 Active/Successful입니다. 배포 후 [배포 환경 자동 점검](live-check.md) 127개를 모두 통과했습니다([#44](https://github.com/leee3kgp/recomate-backend/pull/44)). main 기준 Gradle 테스트는 283개 실패 0개(DynamoDB Local 23개는 로컬 미실행, CI에서 실행)입니다.
+
 ## 작품 상세 국가 정보 배포 (2026-11-19)
+
+이 절은 당시 기록입니다. 현재 이미지는 위 2026-11-23 기록을 따릅니다.
 
 [#40](https://github.com/leee3kgp/recomate-backend/issues/40)의 작품 상세 응답 `countries`(원산지 국가 코드, 없으면 제작 국가)를 반영한 이미지로 Lambda만 업데이트했습니다. 경로·권한·테이블·환경 변수·Cognito·CORS·TMDB 토큰(`UsePreviousValue`)·Stage 배포는 변경하지 않아 dev 배포 ID는 `jgo2is` 그대로입니다.
 
