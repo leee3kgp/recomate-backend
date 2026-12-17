@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.recomate.common.ApiException;
 import com.recomate.genre.Genre;
 import com.recomate.recommendation.ContentType;
+import com.recomate.recommendation.Ott;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -16,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -42,22 +44,85 @@ public class RestClientTmdbClient implements TmdbClient {
 
     @Override
     public List<TmdbContent> discover(ContentType type, Collection<Genre> genres) {
+        return discoverCandidates(type, genres, List.of());
+    }
+
+    @Override
+    public List<TmdbContent> discover(ContentType type, Collection<Genre> genres, Collection<Ott> otts) {
+        List<Integer> providers = providerIds(type, otts);
+        if (providers.isEmpty()) return List.of(); // 고른 OTT가 이 매체(예: 쿠팡플레이 영화)를 TMDB에 싣지 않음
+        return discoverCandidates(type, genres, providers);
+    }
+
+    private List<TmdbContent> discoverCandidates(ContentType type, Collection<Genre> genres, List<Integer> providers) {
         List<Integer> ids = TmdbGenreMapper.idsFor(type, genres);
         if (ids.isEmpty()) return List.of();
         String withGenres = ids.stream().map(String::valueOf).collect(Collectors.joining("|")); // | = OR
+        String withProviders = providers.stream().map(String::valueOf).collect(Collectors.joining("|")); // | = OR
         try {
             DiscoverResponse body = http.get()
-                    .uri(u -> u.path("/discover/{type}")
-                            .queryParam("with_genres", "{genres}")
-                            .queryParam("language", "ko-KR")
-                            .queryParam("sort_by", "popularity.desc")
-                            .queryParam("vote_count.gte", 200)
-                            .queryParam("include_adult", false)
-                            .queryParam("page", 1)
-                            .build(type.value(), withGenres))
+                    .uri(u -> {
+                        u.path("/discover/{type}")
+                                .queryParam("with_genres", "{genres}")
+                                .queryParam("language", "ko-KR")
+                                .queryParam("sort_by", "popularity.desc")
+                                // 국내 OTT 작품은 TMDB 투표 수가 적은 경우가 많아 OTT 조건이 있으면 기준을 낮춘다.
+                                .queryParam("vote_count.gte", providers.isEmpty() ? 200 : OTT_MIN_VOTES)
+                                .queryParam("include_adult", false)
+                                .queryParam("page", 1);
+                        if (providers.isEmpty()) return u.build(type.value(), withGenres);
+                        return u.queryParam("with_watch_providers", "{providers}")
+                                .queryParam("watch_region", PROVIDER_REGION)
+                                .queryParam("with_watch_monetization_types", "flatrate")
+                                .build(type.value(), withGenres, withProviders);
+                    })
                     .retrieve().body(DiscoverResponse.class);
             if (body == null || body.results() == null) return List.of();
             return body.results().stream().map(item -> toContent(type, item)).toList();
+        } catch (RestClientException e) {
+            throw ApiException.upstream();
+        }
+    }
+
+    /** 고른 OTT에 해당하는 한국 제공처 번호. 제공처 목록은 거의 바뀌지 않아 매체별로 인스턴스 메모리에 둔다. */
+    List<Integer> providerIds(ContentType type, Collection<Ott> otts) {
+        List<ProviderRef> catalog = providerCatalog.get(type);
+        if (catalog == null) {
+            catalog = fetchProviders(type);
+            if (!catalog.isEmpty()) providerCatalog.put(type, catalog); // 빈 응답은 다음 요청에서 다시 조회
+        }
+        return catalog.stream().filter(provider -> otts.stream().anyMatch(ott -> ott.matches(provider.providerName())))
+                .map(ProviderRef::providerId).distinct().sorted().toList();
+    }
+
+    private List<ProviderRef> fetchProviders(ContentType type) {
+        try {
+            ProviderList body = http.get()
+                    .uri(u -> u.path("/watch/providers/{type}").queryParam("watch_region", PROVIDER_REGION).build(type.value()))
+                    .retrieve().body(ProviderList.class);
+            if (body == null || body.results() == null) return List.of();
+            return body.results().stream().filter(Objects::nonNull).toList();
+        } catch (RestClientException e) {
+            throw ApiException.upstream();
+        }
+    }
+
+    @Override
+    public List<TmdbContent> search(String query) {
+        try {
+            SearchResponse body = http.get()
+                    .uri(u -> u.path("/search/multi")
+                            .queryParam("query", "{query}")
+                            .queryParam("language", "ko-KR")
+                            .queryParam("include_adult", false)
+                            .queryParam("page", 1)
+                            .build(query))
+                    .retrieve().body(SearchResponse.class);
+            if (body == null || body.results() == null) return List.of();
+            return body.results().stream()
+                    .filter(item -> item != null && !Boolean.TRUE.equals(item.adult()) && ContentType.fromValue(item.mediaType()) != null)
+                    .map(item -> toContent(ContentType.fromValue(item.mediaType()), item.asItem()))
+                    .toList();
         } catch (RestClientException e) {
             throw ApiException.upstream();
         }
@@ -111,6 +176,8 @@ public class RestClientTmdbClient implements TmdbClient {
     static final int CAST_LIMIT = 5;
     static final int DIRECTOR_LIMIT = 3;
     static final String PROVIDER_REGION = "KR";
+    static final int OTT_MIN_VOTES = 30;
+    private final Map<ContentType, List<ProviderRef>> providerCatalog = new ConcurrentHashMap<>();
 
     @Override
     public Optional<TmdbContentDetail> contentDetail(ContentType type, long id) {
@@ -206,6 +273,29 @@ public class RestClientTmdbClient implements TmdbClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record DiscoverResponse(List<Item> results) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ProviderList(List<ProviderRef> results) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record SearchResponse(List<SearchItem> results) {}
+
+    /** /search/multi 결과. 인물 항목에는 평점·장르가 없어 모두 nullable로 받는다. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record SearchItem(long id, @JsonProperty("media_type") String mediaType, Boolean adult, String title, String name,
+                      @JsonProperty("poster_path") String posterPath,
+                      @JsonProperty("release_date") String releaseDate,
+                      @JsonProperty("first_air_date") String firstAirDate,
+                      @JsonProperty("vote_average") Double voteAverage,
+                      @JsonProperty("vote_count") Integer voteCount,
+                      Double popularity,
+                      @JsonProperty("genre_ids") List<Integer> genreIds) {
+        Item asItem() {
+            return new Item(id, title, name, posterPath, releaseDate, firstAirDate,
+                    voteAverage == null ? 0 : voteAverage, voteCount == null ? 0 : voteCount,
+                    popularity == null ? 0 : popularity, genreIds);
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Item(long id, String title, String name,

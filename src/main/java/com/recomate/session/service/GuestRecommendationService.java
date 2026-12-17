@@ -27,6 +27,7 @@ public class GuestRecommendationService {
         var session = new RecommendationSession();
         session.setParticipantCount(request.participantCount());
         session.setParticipants(SessionService.participants(request.session()));
+        session.setOtts(SessionService.otts(request.session()));
         Set<String> excluded = request.excludedOrEmpty().stream()
                 .map(item -> RecommendationSession.contentKey(item.mediaType(), item.tmdbId()))
                 .collect(Collectors.toSet());

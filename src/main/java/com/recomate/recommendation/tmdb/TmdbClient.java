@@ -2,6 +2,7 @@ package com.recomate.recommendation.tmdb;
 
 import com.recomate.genre.Genre;
 import com.recomate.recommendation.ContentType;
+import com.recomate.recommendation.Ott;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -9,6 +10,19 @@ import java.util.Optional;
 public interface TmdbClient {
     /** 주어진 내부 장르에 해당하는 인기순 후보 콘텐츠를 조회한다. */
     List<TmdbContent> discover(ContentType type, Collection<Genre> genres);
+
+    /**
+     * discover와 같지만 otts 중 하나에서 한국 구독(flatrate)으로 볼 수 있는 작품만 조회한다. otts가 있을 때만 호출되며,
+     * 고른 OTT가 이 매체를 제공하지 않으면 비어 있다. 기존 테스트 대역은 이 메서드 없이도 컴파일된다.
+     */
+    default List<TmdbContent> discover(ContentType type, Collection<Genre> genres, Collection<Ott> otts) {
+        throw new UnsupportedOperationException("OTT discovery is not supported by this client");
+    }
+
+    /** 제목으로 영화·TV를 검색한다(인물·성인 콘텐츠 제외, TMDB 관련도 순). */
+    default List<TmdbContent> search(String query) {
+        throw new UnsupportedOperationException("Search is not supported by this client");
+    }
 
     /**
      * 장르·국가 필터가 있는 콘텐츠를 sort 기준으로 조회한다. genre, country가 null이면 그 필터는 적용하지 않는다.

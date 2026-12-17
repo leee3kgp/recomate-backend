@@ -11,7 +11,7 @@ public record PopularResponse(String genre, String country, String type, String 
 
     public record Item(long id, String type, String title, String posterPath,
                        Integer releaseYear, double voteAverage) {
-        static Item from(TmdbContent content) {
+        public static Item from(TmdbContent content) {
             return new Item(content.id(), content.type().value(), content.title(), content.posterPath(),
                     content.releaseYear(), content.voteAverage());
         }

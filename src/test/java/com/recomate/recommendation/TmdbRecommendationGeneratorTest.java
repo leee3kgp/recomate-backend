@@ -195,4 +195,65 @@ class TmdbRecommendationGeneratorTest {
 
         assertThrows(ApiException.class, () -> new TmdbRecommendationGenerator(failing, scorer).generate(session()));
     }
+
+    @Test
+    void chosenOttsUseProviderDiscoveryInsteadOfPlainDiscovery() {
+        var session = session();
+        session.setOtts(List.of("NETFLIX", "TVING", "UNKNOWN"));
+        List<Set<Ott>> requested = new ArrayList<>();
+        TmdbClient tmdb = new TmdbClient() {
+            @Override
+            public List<TmdbContent> discover(ContentType type, java.util.Collection<Genre> genres) {
+                throw new AssertionError("plain discovery must not run when OTTs are chosen");
+            }
+
+            @Override
+            public List<TmdbContent> discover(ContentType type, java.util.Collection<Genre> genres,
+                                              java.util.Collection<Ott> otts) {
+                requested.add(Set.copyOf(otts));
+                return type == ContentType.MOVIE ? List.of(content(1, type, Genre.SF, Genre.ACTION)) : List.of();
+            }
+        };
+
+        var result = new TmdbRecommendationGenerator(tmdb, scorer).generate(session);
+
+        assertEquals(List.of(Set.of(Ott.NETFLIX, Ott.TVING), Set.of(Ott.NETFLIX, Ott.TVING)), requested);
+        assertEquals(1, result.recommendations().size());
+    }
+
+    @Test
+    void mediaTypeAvoidedByEveryoneIsNotRequested() {
+        var first = new Participant(1, List.of("ACTION"));
+        var second = new Participant(2, List.of("SF"));
+        first.setDislikeMediaTypes(List.of("tv"));
+        second.setDislikeMediaTypes(List.of("tv"));
+        var session = new RecommendationSession();
+        session.setParticipants(List.of(first, second));
+        List<ContentType> requested = new ArrayList<>();
+        TmdbClient tmdb = (type, genres) -> {
+            requested.add(type);
+            return List.of(content(1, type, Genre.SF, Genre.ACTION));
+        };
+
+        new TmdbRecommendationGenerator(tmdb, scorer).generate(session);
+
+        assertEquals(List.of(ContentType.MOVIE), requested);
+    }
+
+    @Test
+    void mediaTypeAvoidedByOnlySomeoneIsStillRequested() {
+        var first = new Participant(1, List.of("ACTION"));
+        first.setDislikeMediaTypes(List.of("tv"));
+        var session = new RecommendationSession();
+        session.setParticipants(List.of(first, new Participant(2, List.of("SF"))));
+        List<ContentType> requested = new ArrayList<>();
+        TmdbClient tmdb = (type, genres) -> {
+            requested.add(type);
+            return List.of();
+        };
+
+        new TmdbRecommendationGenerator(tmdb, scorer).generate(session);
+
+        assertEquals(List.of(ContentType.MOVIE, ContentType.TV), requested);
+    }
 }

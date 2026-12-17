@@ -150,6 +150,45 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /api/contents/search:
+    get:
+      operationId: searchContents
+      summary: Search movies and TV titles by name
+      description: |
+        Calls TMDB /search/multi (language ko-KR, adults excluded) and keeps movies and TV series only,
+        in TMDB relevance order (at most 20). The query is trimmed and inner whitespace collapsed;
+        it must be 1-50 Unicode code points without control characters. Requires a login like
+        content detail. Results are identical for every user and kept in instance memory for 30 minutes
+        per lower-cased query; TMDB failures are not cached.
+      parameters:
+        - in: query
+          name: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 50 }
+      responses:
+        '200':
+          description: Matching titles in the popular list item shape
+          headers:
+            Cache-Control: { schema: { type: string, const: 'max-age=300, private' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContentSearchResult' }
+              example:
+                query: 매트릭스
+                items: [{ id: 603, type: movie, title: 매트릭스, posterPath: /example.jpg, releaseYear: 1999, voteAverage: 8.2 }]
+        '400':
+          description: VALIDATION_ERROR - blank, too long or control characters; TMDB is not called
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { code: VALIDATION_ERROR, message: 검색어는 1~50자로 입력해주세요. } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502':
+          description: UPSTREAM_ERROR - TMDB could not be reached
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /api/contents/{mediaType}/{tmdbId}:
     get:
       operationId: getContentDetail
@@ -771,6 +810,19 @@ components:
           type: array
           maxItems: 20
           items: { $ref: '#/components/schemas/PopularItem' }
+    OttCode:
+      type: string
+      enum: [NETFLIX, TVING, COUPANG_PLAY, DISNEY_PLUS, WAVVE, WATCHA, LAFTEL]
+    ContentSearchResult:
+      type: object
+      additionalProperties: false
+      required: [query, items]
+      properties:
+        query: { type: string, description: Normalized query that was searched }
+        items:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/PopularItem' }
     CreateSessionRequest:
       type: object
       required: [participantCount, participants]
@@ -794,6 +846,21 @@ components:
                 minItems: 1
                 description: Duplicate genre codes are removed according to the BE2 creation contract
                 items: { $ref: '#/components/schemas/GenreCode' }
+              likeMediaTypes:
+                type: [array, 'null']
+                maxItems: 2
+                description: Optional content types this participant wants. Must not overlap dislikeMediaTypes. Each title gets up to +5 points when everyone wants its type.
+                items: { type: string, enum: [movie, tv] }
+              dislikeMediaTypes:
+                type: [array, 'null']
+                maxItems: 2
+                description: Optional content types this participant would rather avoid; up to -5 points. A type avoided by every participant is not requested from TMDB.
+                items: { type: string, enum: [movie, tv] }
+        otts:
+          type: [array, 'null']
+          maxItems: 7
+          description: Optional subscription services. When given, only titles streaming on one of them in Korea (TMDB/JustWatch flatrate) are candidates; a service TMDB does not list for a media type yields no titles of that type. Stored with the session; duplicates removed.
+          items: { $ref: '#/components/schemas/OttCode' }
     Session:
       type: object
       additionalProperties: false
@@ -877,6 +944,7 @@ components:
       properties:
         participantCount: { $ref: '#/components/schemas/CreateSessionRequest/properties/participantCount' }
         participants: { $ref: '#/components/schemas/CreateSessionRequest/properties/participants' }
+        otts: { $ref: '#/components/schemas/CreateSessionRequest/properties/otts' }
         excluded:
           type: array
           maxItems: 20
