@@ -4,7 +4,17 @@
 
 로컬 준비와 실행 명령은 [개발 환경](development.md)을 참고합니다.
 
+## 추천 옵션·작품 검색 배포 (2026-12-17)
+
+[#51](https://github.com/leee3kgp/recomate-backend/pull/51)의 추천 OTT·콘텐츠 종류 필터와 작품 검색 `GET /api/contents/search`(GET은 Cognito Authorizer, OPTIONS는 인증 없음)를 반영하고 새 배포 스냅샷 `ApiDeploymentContentSearchV1`을 dev Stage에 적용했습니다. 현재 dev 배포 ID는 `nh34jc`입니다. Lambda 호출 권한은 기존 `/api/contents/*` 범위를 사용합니다. 실행 역할·테이블·환경 변수·Cognito·CORS·TMDB 토큰(`UsePreviousValue`)·Stage 호출 제한은 변경하지 않았습니다. 변경 내용은 [추천 옵션·검색 마무리](final-fixes.md)를 따릅니다.
+
+현재 이미지는 main `afad7d7`(PR #51 병합) 기준 `src-40c196631ec53e9c`, digest `sha256:db8b12db3ef6f38245a7832ba324d5cfc52f18e92f02735fc5b5e0d0496e6ac3`(ECR 게시 2026-12-17 19:49 KST)입니다. CodeBuild `d10af22c-e073-47c3-9ab1-a510ea04967d`의 빌드·읽기 전용 컨테이너 검사가 통과했습니다. 배포 전 Gradle 테스트 300개 실패 0개(DynamoDB Local 23개는 로컬 미실행, CI에서 실행), cfn-lint 1.58.0 오류·경고 0개를 확인했습니다. 변경 계획 `options-search-src-40c196631ec53e9c`에서 교체되는 리소스가 없음을 확인한 뒤 적용했고 스택 UPDATE_COMPLETE·Lambda Active/Successful(2026-12-17 19:50 KST 갱신)입니다. 추가는 검색 리소스·GET·OPTIONS와 새 배포 스냅샷이고, 이전 스냅샷 `ApiDeploymentContentDetailV1`은 대체되어 삭제됐습니다. 기존 메서드는 Lambda ARN 참조로 변경 후보에 표시됐지만 실제 변경은 없었습니다.
+
+배포 후 [배포 환경 자동 점검](live-check.md) 131개를 모두 통과했습니다. 점검 스크립트에 없는 새 기능은 실제 호출로 확인했습니다: 검색 경로 토큰 없는 GET 401·사전 요청 200, `otts: ["NETFLIX"]`와 참여자 종류 선호(영화 안 끌림·TV 선호)를 넣은 비회원 추천 200(TOP 3 모두 TV), 잘못된 OTT 값 400. 임시 사용자 토큰으로는 검색 `매트릭스` 200(8개, 영화·TV만, 인기 목록과 같은 항목 모양, 프론트 Origin 허용, `Cache-Control: max-age=300, private`), 빈 검색어·51자·검색어 없음 400, `otts`·종류 선호를 넣은 세션 생성 201과 세션 항목의 `otts` 저장(중복 제거)·참여자 종류 선호 저장, 그 세션의 TOP 3 생성(모두 TV), 잘못된 OTT·같은 종류 선호와 비선호 동시 지정 400을 확인했습니다. `otts`는 명세대로 세션 상세 응답에 포함되지 않아 세션 테이블 항목에서 확인했습니다. 임시 사용자와 세션은 앱 탈퇴로 정리했습니다. ECR 기본 스캔은 HIGH 85·MEDIUM 124·LOW 24·UNDEFINED 3개를 보고했으며 HIGH는 모두 기반 Ubuntu 패키지(`krb5`, `expat`, `openssl`, `perl`, `pcre2`, `sqlite3`, `glibc` 등)입니다. `Dockerfile`과 빌드 설정은 이전 배포와 같고, 이전 이미지의 HIGH 14개는 2026-11-23 스캔 결과라 그 사이 공개된 CVE가 반영된 차이입니다. 기반 이미지 갱신은 별도로 진행합니다. 이전 이미지 `sha256:c1e0939d…`는 ECR 보관 규칙 범위 안에 있어 되돌릴 수 있습니다.
+
 ## 인기 목록 종류·정렬 필터 배포 (2026-11-23)
+
+이 절은 당시 기록입니다. 현재 이미지는 위 2026-12-17 기록을 따릅니다.
 
 [#43](https://github.com/leee3kgp/recomate-backend/pull/43)의 인기 목록 `type`·`sort` 필터를 반영한 이미지로 Lambda가 업데이트되었습니다. 이 절은 2026-12-17에 AWS에서 조회한 사실로 보충한 기록입니다.
 
@@ -12,7 +22,7 @@
 
 ## 작품 상세 국가 정보 배포 (2026-11-19)
 
-이 절은 당시 기록입니다. 현재 이미지는 위 2026-11-23 기록을 따릅니다.
+이 절은 당시 기록입니다. 현재 이미지는 위 2026-12-17 기록을 따릅니다.
 
 [#40](https://github.com/leee3kgp/recomate-backend/issues/40)의 작품 상세 응답 `countries`(원산지 국가 코드, 없으면 제작 국가)를 반영한 이미지로 Lambda만 업데이트했습니다. 경로·권한·테이블·환경 변수·Cognito·CORS·TMDB 토큰(`UsePreviousValue`)·Stage 배포는 변경하지 않아 dev 배포 ID는 `jgo2is` 그대로입니다.
 
